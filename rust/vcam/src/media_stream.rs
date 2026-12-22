@@ -457,7 +457,11 @@ fn start_locked(
         });
     }
     st.state = MF_STREAM_STATE_RUNNING;
-    lock(&inner.reader).set_active(true);
+    {
+        let mut reader = lock(&inner.reader);
+        reader.set_active(true);
+        reader.set_rate((10_000_000_000 / st.interval_100ns.max(1)) as u32);
+    }
     inner.cv.notify_one();
     Ok(())
 }

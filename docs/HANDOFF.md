@@ -1,5 +1,9 @@
 # Handoff: unfinished work
 
+> **2026-12-23: tách nền mới và mặt nạ khuôn mặt (ADR-013), chưa phát hành.** Engine Rust, camera ảo Rust và app đã build, thử thật với OBSBOT.
+> Còn phải thử: mặt nạ trên người thật nhìn thẳng (mới thử ảnh chân dung và một clip cúi mặt); cài bản mới để `CamStudioVCam.dll` báo nhịp của ứng dụng
+> (đo lại CPU khi ứng dụng lấy 30 fps từ webcam 100 fps, trước đó ~103 % một lõi); cuộc gọi Discord thật; máy không có card rời; Windows 10.
+
 > **Tóm tắt (2026-11-22):** lõi PC (engine + camera ảo + DirectShow) đã viết lại bằng **Rust**, đang chạy thật trên máy
 > người dùng (**0.1.15 đã đăng release 2026-11-22**; bản C++ cuối là 0.1.14). Lag ở 4K/60 đã sửa phía PC bằng
 > giải mã GPU (cả C++ lẫn Rust). **iPhone ~40 khung/giây ở 4K60: đã tìm ra và sửa trên iPhone** (mục 0.2; phần PC viết trên Mac, chưa

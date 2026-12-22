@@ -51,11 +51,13 @@ public sealed class AppSettings
     public string PauseText { get; set; } = "Quay lại ngay";
     public string PauseImage { get; set; } = ""; // a copy in %LOCALAPPDATA%\NiwCam
     public bool RecordMicrophone { get; set; } = true; // "Ghi hình" with the default microphone
-    public int BackgroundMode { get; set; }            // "Nền": 0 off, 1 blur, 2 image
+    public int BackgroundMode { get; set; }            // "Nền": 0 off, 1 blur, 2 image, 3 no colour, 4 tiles
     public int LastBackgroundMode { get; set; } = 1;   // what Ctrl+Alt+B turns back on
     public int BackgroundStrength { get; set; } = 60;  // blur, 0..100
-    public bool BackgroundQuality { get; set; }        // "Chất lượng cao" (the Rust engine only)
-    public string BackgroundImage { get; set; } = "";  // a copy in %LOCALAPPDATA%\NiwCam
+    public bool BackgroundQuality { get; set; } = true; // "Tách nền chất lượng cao" (the Rust engine only)
+    public string BackgroundImage { get; set; } = "";  // the person's own: a copy in %LOCALAPPDATA%\NiwCam
+    public string BackgroundPreset { get; set; } = ""; // mode 2: one of ours in Assets\Backgrounds, "" = BackgroundImage
+    public string FaceMask { get; set; } = "";         // "Mặt nạ": "" off, "blur", "mosaic", or a file in Assets\Masks
     public int SkinSmoothing { get; set; }              // "Làm mịn da": 0 off, 1..100
     public bool PhoneMic { get; set; }                  // "Micro điện thoại": the phone's sound to the PC
     public string PhoneAudioOutput { get; set; } = "";  // its output device's endpoint id ("": VB-Audio's cable)
@@ -100,13 +102,16 @@ public sealed class AppSettings
         s.OutputSize = Math.Clamp(Int("OutputSize", 0), 0, 3);
         s.PauseKind = Math.Clamp(Int("PauseKind", 2), 0, 3);
         s.PauseText = key.GetValue("PauseText") as string ?? "Quay lại ngay";
-        s.PauseImage = key.GetValue("PauseImage") as string ?? "";
+        s.PauseImage = InDataFolder(key.GetValue("PauseImage") as string);
         s.RecordMicrophone = Int("RecordMicrophone", 1) != 0;
-        s.BackgroundMode = Math.Clamp(Int("BackgroundMode", 0), 0, 2);
-        s.LastBackgroundMode = Math.Clamp(Int("LastBackgroundMode", 1), 1, 2);
+        s.BackgroundMode = Math.Clamp(Int("BackgroundMode", 0), 0, 4);
+        s.LastBackgroundMode = Math.Clamp(Int("LastBackgroundMode", 1), 1, 4);
         s.BackgroundStrength = Math.Clamp(Int("BackgroundStrength", 60), 0, 100);
-        s.BackgroundQuality = Int("BackgroundQuality", 0) != 0;
-        s.BackgroundImage = key.GetValue("BackgroundImage") as string ?? "";
+        // On by default since the better model; "BackgroundQuality" (off by default) was the old one's.
+        s.BackgroundQuality = Int("BackgroundMatte", 1) != 0;
+        s.BackgroundImage = InDataFolder(key.GetValue("BackgroundImage") as string);
+        s.BackgroundPreset = key.GetValue("BackgroundPreset") as string ?? "";
+        s.FaceMask = key.GetValue("FaceMask") as string ?? "";
         s.SkinSmoothing = Math.Clamp(Int("SkinSmoothing", 0), 0, 100);
         s.PhoneMic = Int("PhoneMic", 0) != 0;
         s.PhoneAudioOutput = key.GetValue("PhoneAudioOutput") as string ?? "";
@@ -127,6 +132,10 @@ public sealed class AppSettings
         }
         return s;
     }
+
+    // Our copy of a picture. A path saved before 0.1.14 still names the old folder ("CamStudio").
+    private static string InDataFolder(string? path) =>
+        string.IsNullOrEmpty(path) || System.IO.File.Exists(path) ? path ?? "" : AppData.File(System.IO.Path.GetFileName(path));
 
     public void Save()
     {
@@ -162,8 +171,10 @@ public sealed class AppSettings
         key.SetValue("BackgroundMode", BackgroundMode, RegistryValueKind.DWord);
         key.SetValue("LastBackgroundMode", LastBackgroundMode, RegistryValueKind.DWord);
         key.SetValue("BackgroundStrength", BackgroundStrength, RegistryValueKind.DWord);
-        key.SetValue("BackgroundQuality", BackgroundQuality ? 1 : 0, RegistryValueKind.DWord);
+        key.SetValue("BackgroundMatte", BackgroundQuality ? 1 : 0, RegistryValueKind.DWord);
         key.SetValue("BackgroundImage", BackgroundImage);
+        key.SetValue("BackgroundPreset", BackgroundPreset);
+        key.SetValue("FaceMask", FaceMask);
         key.SetValue("SkinSmoothing", SkinSmoothing, RegistryValueKind.DWord);
         key.SetValue("PhoneMic", PhoneMic ? 1 : 0, RegistryValueKind.DWord);
         key.SetValue("PhoneAudioOutput", PhoneAudioOutput);

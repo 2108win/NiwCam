@@ -275,6 +275,15 @@ fn engine_end_to_end() {
         engine.get_background()
     );
     assert!(n >= 40, "effects must not stall the camera ({n})");
+    // The app says it takes only 15 a second: no effect is put on more frames than that.
+    reader.set_rate(15_000);
+    std::thread::sleep(Duration::from_millis(500));
+    let n = frames_in(&reader, 2.0);
+    println!("with effects, for a 15 fps app: {n} frames in 2 s");
+    assert!(
+        (24..=36).contains(&n),
+        "expected ~30 frames in 2 s, got {n}"
+    );
     engine.set_auto_frame(false);
     engine.set_smoothing(0);
     engine.set_background(BackgroundMode::Off, 60, "", "");

@@ -35,5 +35,5 @@ build-x86/
 fake-phone-*.key
 
 # Optional models of the high-quality effects: scripts/fetch-models.ps1 (docs/third-party-models.md)
-app/Assets/Models/modnet_webcam.onnx
+app/Assets/Models/ppmattingv2_human.onnx
 app/Assets/Models/face_detection_yunet_2026may.onnx

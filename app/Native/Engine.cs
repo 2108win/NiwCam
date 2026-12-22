@@ -152,20 +152,32 @@ internal static unsafe partial class Engine
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf16)] public static partial void cs_set_background(int mode, int strength, string imagePath, string modelPath);
     [LibraryImport(Dll)] public static partial void cs_get_background(out CsBackground state);
     [LibraryImport(Dll)] public static partial void cs_set_smoothing(int strength);
-    // Only the Rust engine has it (a soft matte refined against the picture, a halo-free blur): the
-    // C++ engine does not export it, so look it up before calling (an old DLL must not crash the app).
+    // Only the Rust engine has these: the C++ engine does not export them, so look them up before
+    // calling (an old DLL must not crash the app).
     [LibraryImport(Dll)] private static partial void cs_set_background_quality(int enabled);
-    private static bool? _hasBackgroundQuality;
-    public static bool HasBackgroundQuality => _hasBackgroundQuality ??= ProbeBackgroundQuality();
-    private static bool ProbeBackgroundQuality()
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf16)] private static partial void cs_set_face_mask(int kind, string picturePath);
+    [LibraryImport(Dll)] private static partial int cs_face_mask_faces();
+    private static readonly Lazy<bool> _hasBackgroundQuality = new(() => Exports("cs_set_background_quality"));
+    private static readonly Lazy<bool> _hasFaceMask = new(() => Exports("cs_set_face_mask"));
+    public static bool HasBackgroundQuality => _hasBackgroundQuality.Value;
+    /// Face masks, and the background modes 3 (no colour) and 4 (tiles), which came with them.
+    public static bool HasFaceMask => _hasFaceMask.Value;
+    private static bool Exports(string name)
     {
         try
         {
             return NativeLibrary.TryLoad(Dll, typeof(Engine).Assembly, DllImportSearchPath.AssemblyDirectory, out var h)
-                && NativeLibrary.TryGetExport(h, "cs_set_background_quality", out _);
+                && NativeLibrary.TryGetExport(h, name, out _);
         }
         catch (Exception) { return false; }
     }
+    /// 0 off, 1 blurred faces, 2 faces in tiles, 3 the picture hung on them.
+    public static void SetFaceMask(int kind, string picture)
+    {
+        if (HasFaceMask) cs_set_face_mask(kind, picture);
+    }
+    /// Faces under the mask now; -1 not running; -2 the model does not run here.
+    public static int FaceMaskFaces() => HasFaceMask ? cs_face_mask_faces() : -1;
     public static void SetBackgroundQuality(bool on)
     {
         if (HasBackgroundQuality) cs_set_background_quality(on ? 1 : 0);

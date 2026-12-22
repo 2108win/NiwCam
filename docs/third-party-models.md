@@ -1,19 +1,19 @@
 # Models used by the picture effects
 
+All in `app/Assets/Models`, with their licences next to them (the installer carries the whole folder).
+
 | Model | File | Used for | Licence | Source | In git |
 |---|---|---|---|---|---|
-| PP-HumanSeg 2023mar | `app/Assets/Models/pphumanseg.onnx` (6 MB) | "Nền" (every engine) | Apache-2.0 | OpenCV Zoo | yes, with `pphumanseg-LICENSE.txt` |
-| MODNet (webcam) | `modnet_webcam.onnx` (26 MB) | "Chất lượng cao": soft matte for the background | Apache-2.0, `docs/third-party/modnet-LICENSE.txt` | github.com/yakhyo/modnet (ONNX of ZHKKKe/MODNet, AAAI 2022) | no: `scripts/fetch-models.ps1` |
-| YuNet 2026may | `face_detection_yunet_2026may.onnx` (230 KB) | "Chất lượng cao": faces for "Tự căn khung" and "Làm mịn da" | MIT, `docs/third-party/yunet-LICENSE.txt` | opencv/opencv_zoo, `models/face_detection_yunet` | no: `scripts/fetch-models.ps1` |
+| PP-MattingV2 (human) | `ppmattingv2_human.onnx` (36 MB) | "Nền", "Tách nền chất lượng cao": a soft matte | Apache-2.0, `ppmattingv2-LICENSE.txt` | PaddlePaddle/PaddleSeg `Matting`; ONNX export: huggingface.co/t04glovern/ppmattingv2-human-onnx | no: `scripts/fetch-models.ps1` |
+| PP-HumanSeg 2023mar | `pphumanseg.onnx` (6 MB) | "Nền" with that switch off, and the C++ engine | Apache-2.0, `pphumanseg-LICENSE.txt` | OpenCV Zoo | yes |
+| YuNet 2026may | `face_detection_yunet_2026may.onnx` (230 KB) | "Mặt nạ"; in high quality also "Tự căn khung" and "Làm mịn da" | MIT, `yunet-LICENSE.txt` | opencv/opencv_zoo `models/face_detection_yunet` | no: `scripts/fetch-models.ps1` |
 
-`scripts/fetch-models.ps1` downloads the last two into `app/Assets/Models` and checks their SHA-256
-(MODNet `de03cc16…5306`, YuNet `ebafce4e…f0f0`). They stay out of git so 26 MB of binary does not stay in the
-history for good, and `package-release.ps1` does not call it: the models only matter once the Rust engine
-ships (the C++ engine ignores them; the app disables the switch with it). When that release is made:
+`package-release.ps1 -Rust` runs `fetch-models.ps1` (SHA-256 checked). Without the files: the matte falls back to PP-HumanSeg with
+the guided filter, framing and skin smoothing to Windows' own face tracker, and face masks do not run (a hiding mask then hides the whole picture).
 
-1. run `scripts\fetch-models.ps1`;
-2. the installer picks them up by itself (`Assets\**` is copied to the output and the whole folder goes into `{app}\App`);
-3. show the two licence notices (Settings › About, next to the VB-CABLE attribution): the licence texts are in `docs/third-party/`.
+The PP-MattingV2 ONNX is a third party's export. Its weights were compared with the official Paddle file on 2026-12-22: every tensor byte-identical.
 
-Without the files the switch still works, with PP-HumanSeg and the guided filter (and Windows' own face tracker).
-Licences read on the projects' own pages on 2026-11-22; check them again before a release.
+**Looked at and not used** (numbers in rust/DECISIONS.md, ADR-013): RobustVideoMatting (GPL-3.0: would bind the whole app),
+MODNet (used until 0.1.16: flickers and keeps the chair), MediaPipe selfie multiclass (rougher edge), Google Face Mesh (the ONNX conversion gave wrong points).
+
+The masks and backgrounds (`app/Assets/Masks`, `app/Assets/Backgrounds`) are our own drawings: `tools/make_effect_art.py`.

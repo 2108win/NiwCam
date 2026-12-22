@@ -444,7 +444,7 @@
                                 </StackPanel>
                             </Expander>
 
-                            <!-- Hiệu ứng: blur or replace the background, smooth the skin (MainWindow.Background.cs) -->
+                            <!-- Nền: blur, tiles, no colour, or a picture behind the person (MainWindow.Background.cs) -->
                             <Expander x:Name="BackgroundSection" Style="{StaticResource SectionExpanderStyle}" IsExpanded="True">
                                 <Expander.Header>
                                     <Grid>
@@ -454,27 +454,22 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Orientation="Horizontal">
                                             <FontIcon Glyph="{StaticResource IconBackgroundEffect}" Style="{StaticResource SectionIconStyle}" />
-                                            <TextBlock Text="Hiệu ứng" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                                            <TextBlock Text="Nền" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
                                         </StackPanel>
                                         <TextBlock x:Name="BackgroundSummary" Grid.Column="1" Style="{StaticResource SectionSummaryStyle}" />
                                     </Grid>
                                 </Expander.Header>
                                 <StackPanel>
-                                    <TextBlock Text="Nền" Style="{StaticResource InspectorSubheadStyle}" Margin="0,0,0,8" />
-                                    <Grid x:Name="BackgroundChips" ColumnSpacing="8">
+                                    <Grid x:Name="BackgroundTiles" ColumnSpacing="4" RowSpacing="4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <ToggleButton Tag="0" Style="{StaticResource SegmentToggleStyle}" Click="BackgroundChip_Click" Content="Tắt" />
-                                        <ToggleButton Tag="1" Grid.Column="1" Style="{StaticResource SegmentToggleStyle}" Click="BackgroundChip_Click"
-                                                      Content="Làm mờ" ToolTipService.ToolTip="Giữ người rõ nét, làm mờ phía sau" />
-                                        <ToggleButton Tag="2" Grid.Column="2" Style="{StaticResource SegmentToggleStyle}" Click="BackgroundChip_Click"
-                                                      Content="Ảnh nền" ToolTipService.ToolTip="Thay phía sau bằng một ảnh" />
                                     </Grid>
                                     <StackPanel x:Name="BackgroundStrengthRow">
-                                        <TextBlock Text="Độ mờ" Margin="0,12,0,0" />
+                                        <TextBlock x:Name="BackgroundStrengthName" Margin="0,12,0,0" />
                                         <Slider x:Name="BackgroundStrengthSlider" Minimum="0" Maximum="100" StepFrequency="5" IsThumbToolTipEnabled="False"
                                                 ValueChanged="BackgroundStrength_ValueChanged" />
                                     </StackPanel>
@@ -488,12 +483,45 @@
                                         <TextBlock x:Name="BackgroundImageName" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxWidth="150" />
                                     </StackPanel>
-                                    <ToggleSwitch x:Name="BackgroundQualityToggle" Header="Chất lượng cao" Margin="0,12,0,0"
+                                    <ToggleSwitch x:Name="BackgroundQualityToggle" Header="Tách nền chất lượng cao" Margin="0,12,0,0"
                                                   OnContent="Bật" OffContent="Tắt" Toggled="BackgroundQuality_Toggled"
-                                                  ToolTipService.ToolTip="Viền tóc và vai mượt hơn, ít nhấp nháy, nền mờ không viền màu; nhận diện khuôn mặt tốt hơn cho Tự căn khung và Làm mịn da. Dùng thêm tệp mô hình trong Assets\Models và khoảng 150–200 MB bộ nhớ khi đang chạy." />
+                                                  ToolTipService.ToolTip="Viền tóc và vai sát hơn, không nhấp nháy, không ám màu nền cũ. Tắt nếu máy yếu hoặc không có card đồ họa rời." />
                                     <TextBlock x:Name="BackgroundHint" Style="{StaticResource InspectorHintStyle}" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Expander>
 
-                                    <Grid Margin="0,16,0,0">
+                            <!-- Khuôn mặt: a mask that follows each face, smoother skin (MainWindow.Face.cs) -->
+                            <Expander x:Name="FaceSection" Style="{StaticResource SectionExpanderStyle}" IsExpanded="True">
+                                <Expander.Header>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal">
+                                            <!-- Our own drawing: the icon font has no face. -->
+                                            <PathIcon Margin="0,0,12,0" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                      Data="M8,1 A7,7 0 1 1 7.99,1Z M8,2 A6,6 0 1 0 8.01,2Z M5.5,5.5 A1,1 0 1 1 5.49,5.5Z M10.5,5.5 A1,1 0 1 1 10.49,5.5Z M4.9,9.6 A0.5,0.5 0 0 1 5.8,9.1 A2.6,2.6 0 0 0 10.2,9.1 A0.5,0.5 0 0 1 11.1,9.6 A3.6,3.6 0 0 1 4.9,9.6Z" />
+                                            <TextBlock Text="Khuôn mặt" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="FaceSummary" Grid.Column="1" Style="{StaticResource SectionSummaryStyle}" />
+                                    </Grid>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <StackPanel x:Name="FaceMaskPanel" Margin="0,0,0,16">
+                                        <TextBlock Text="Mặt nạ" Style="{StaticResource InspectorSubheadStyle}" Margin="0,0,0,8" />
+                                        <Grid x:Name="FaceTiles" ColumnSpacing="4" RowSpacing="4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                        </Grid>
+                                        <TextBlock x:Name="FaceHint" Style="{StaticResource InspectorHintStyle}" Margin="0,8,0,0" />
+                                    </StackPanel>
+
+                                    <Grid>
                                         <TextBlock Text="Làm mịn da" Style="{StaticResource InspectorSubheadStyle}" Margin="0" VerticalAlignment="Center" />
                                         <TextBlock x:Name="SkinValue" Style="{StaticResource SliderValueStyle}" />
                                     </Grid>
@@ -911,6 +939,8 @@
                     </StackPanel>
                     <TextBlock x:Name="VersionText" Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="Tách nền: PP-MattingV2 và PP-HumanSeg của PaddlePaddle (Apache 2.0). Khuôn mặt: YuNet (MIT)." />
                     <!-- Maker signature. WinLa.gif draws the logo once on its dark chip colour, then holds it. -->
                     <HyperlinkButton Click="MakerLink_Click" Padding="0,4" Margin="0,4,0,0"
                                      AutomationProperties.Name="by Win Lã, mở winlax.id.vn" ToolTipService.ToolTip="winlax.id.vn">

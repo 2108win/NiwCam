@@ -1,6 +1,8 @@
 //! Tests of the high-quality background chain (`background_hq`): pure functions, no Windows ML.
 
-use niwcam_fx::background_hq::{blend_background_hq, refine_alpha, smooth_probability, HqScratch};
+use niwcam_fx::background_hq::{
+    blend_background_hq, refine_alpha, smooth_probability, Backdrop, HqScratch, PersonMask,
+};
 use niwcam_fx::segmenter::{blend_background, BackgroundScratch, K_SIZE};
 
 const K: usize = K_SIZE as usize;
@@ -128,7 +130,16 @@ fn blurred_background_has_no_halo_of_the_persons_colour() {
     let (mut hy, mut huv) = (luma.clone(), chroma.clone());
     let mut hs = HqScratch::default();
     blend_background_hq(
-        &mut hy, &mut huv, w, w as u32, h as u32, &mask, K, K, 100, None, &mut hs,
+        &mut hy,
+        &mut huv,
+        w,
+        w as u32,
+        h as u32,
+        rough(&mask),
+        Backdrop::Blur,
+        100,
+        false,
+        &mut hs,
     );
     let (classic, hq) = (halo(&cuv), halo(&huv));
     assert!(
@@ -136,6 +147,115 @@ fn blurred_background_has_no_halo_of_the_persons_colour() {
         "the halo should not be worse: classic {classic}, hq {hq}"
     );
     assert!(hq <= 6, "no red leaks into the blurred wall: {hq}");
+}
+
+fn rough(data: &[u8]) -> PersonMask<'_> {
+    PersonMask {
+        data,
+        w: K,
+        h: K,
+        matte: false,
+    }
+}
+
+/// A picture made from a known person (dark), a known old wall (bright) and a soft matte.
+fn composed(w: usize, h: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let alpha = |x: usize| ((x as f32 - 300.0) / 20.0).clamp(0.0, 1.0); // a soft edge, 60 px wide at 1080 lines
+    let mix = |x: usize, person: f32, wall: f32| {
+        (alpha(x) * person + (1.0 - alpha(x)) * wall + 0.5) as u8
+    };
+    let y = (0..w * h).map(|i| mix(i % w, 40.0, 210.0)).collect();
+    let uv = (0..w * h / 2)
+        .map(|i| {
+            if i % 2 == 0 {
+                mix(i % w, 120.0, 100.0)
+            } else {
+                mix(i % w, 140.0, 170.0)
+            }
+        })
+        .collect();
+    let mask = (0..w * h)
+        .map(|i| (alpha(i % w) * 255.0 + 0.5) as u8)
+        .collect();
+    (y, uv, mask)
+}
+
+fn blend(backdrop: Backdrop, parallel: bool) -> (Vec<u8>, Vec<u8>) {
+    let (w, h) = (640usize, 360usize);
+    let (mut y, mut uv, mask) = composed(w, h);
+    let mask = PersonMask {
+        data: &mask,
+        w,
+        h,
+        matte: true,
+    };
+    blend_background_hq(
+        &mut y,
+        &mut uv,
+        w,
+        w as u32,
+        h as u32,
+        mask,
+        backdrop,
+        50,
+        parallel,
+        &mut HqScratch::default(),
+    );
+    (y, uv)
+}
+
+#[test]
+fn a_new_background_takes_the_old_one_out_of_the_soft_edge() {
+    let (w, h) = (640usize, 360usize);
+    let image = [vec![60u8; w * h], vec![180u8; w * h / 2]].concat();
+    let (y, uv) = blend(Backdrop::Image(&image), false);
+    let row = &y[180 * w..181 * w];
+    assert!(
+        row[..260].iter().all(|&v| v == 60),
+        "the new background as it is"
+    );
+    assert!(row[380..].iter().all(|&v| v == 40), "the person untouched");
+    // Between them mostly person (40) and new background (60): a plain blend leaves up to 92 of the
+    // bright old wall (210).
+    let worst = row.iter().max().unwrap();
+    assert!(*worst <= 75, "old wall left in the edge: {worst}");
+    assert!(uv[90 * w..90 * w + 260].iter().all(|&v| v == 180));
+}
+
+#[test]
+fn gray_keeps_the_light_and_drops_the_colour_behind_the_person() {
+    let (w, h) = (640usize, 360usize);
+    let (before, _, _) = composed(w, h);
+    let (y, uv) = blend(Backdrop::Gray, false);
+    assert_eq!(y, before);
+    assert!(uv[90 * w..90 * w + 270].iter().all(|&v| v == 128));
+    assert_eq!(
+        (uv[90 * w + 400], uv[90 * w + 401]),
+        (120, 140),
+        "the person keeps their colour"
+    );
+}
+
+#[test]
+fn mosaic_is_flat_tiles() {
+    let w = 640usize;
+    let (y, _) = blend(Backdrop::Mosaic, false);
+    let row = &y[180 * w..180 * w + 250];
+    let steps = row.windows(2).filter(|p| p[0] != p[1]).count();
+    assert!(steps <= 250 / 14, "{steps} steps in a plain wall");
+}
+
+#[test]
+fn many_cores_give_the_same_picture_as_one() {
+    let image = vec![90u8; 640 * 360 * 3 / 2];
+    for b in [
+        Backdrop::Blur,
+        Backdrop::Mosaic,
+        Backdrop::Gray,
+        Backdrop::Image(&image),
+    ] {
+        assert_eq!(blend(b, false), blend(b, true), "{b:?}");
+    }
 }
 
 #[test]
@@ -149,11 +269,10 @@ fn bad_buffers_do_nothing() {
         640,
         640,
         360,
-        &vec![0u8; K * K],
-        K,
-        K,
+        rough(&vec![0u8; K * K]),
+        Backdrop::Blur,
         50,
-        None,
+        false,
         &mut s,
     );
     assert!(y.iter().all(|&v| v == 0));

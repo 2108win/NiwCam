@@ -139,8 +139,9 @@ impl Default for Status {
     }
 }
 
-/// "Nền": the person stays sharp; the background is blurred (strength 0..100) or replaced by an
-/// image. Cameras only (never a screen or a window), and only on frames that go somewhere.
+/// "Nền": the person stays sharp; the background is blurred (strength 0..100), replaced by an
+/// image, without colour, or in big tiles. Cameras only (never a screen or a window), and only on
+/// frames that go somewhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(i32)]
 pub enum BackgroundMode {
@@ -148,6 +149,19 @@ pub enum BackgroundMode {
     Off = 0,
     Blur = 1,
     Image = 2,
+    Gray = 3,
+    Mosaic = 4,
+}
+
+/// "Mặt nạ": the faces hidden, or a picture hung on them. Cameras only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum FaceMask {
+    #[default]
+    Off = 0,
+    Blur = 1,
+    Mosaic = 2,
+    Picture = 3,
 }
 
 /// What apps see while the picture is paused: the camera's own "no signal", a card with text, the
@@ -281,6 +295,11 @@ pub(crate) struct Locked {
     pub(crate) bg_image: String,
     pub(crate) bg_model: String,
     pub(crate) bg_gen: u32,
+    /// The face mask's picture, and a number that grows when it changes.
+    pub(crate) face_picture: String,
+    pub(crate) face_gen: u32,
+    /// Faces under the mask now (-1 not running, -2 the model does not run here).
+    pub(crate) face_count: i32,
     pub(crate) bg_state: BackgroundState,
 
     /// Last orientation each phone source reported (camera name + lens), so the virtual camera
@@ -347,9 +366,10 @@ pub(crate) struct Shared {
     // Background effect settings (mode and strength read on every frame, the paths under `lock`).
     pub(crate) bg_mode: AtomicI32,
     pub(crate) bg_strength: AtomicI32,
-    /// High-quality background (ADR-008): soft matte, guided filter, halo-free blur.
+    /// High-quality background (ADR-008, ADR-013): the matting model, a halo-free blur.
     pub(crate) bg_quality: AtomicBool,
     pub(crate) smoothing: AtomicI32,
+    pub(crate) face_mask: AtomicI32,
 
     audio_gen: AtomicU32,
     audio_wanted: AtomicBool,
@@ -490,6 +510,9 @@ impl Shared {
                 bg_image: String::new(),
                 bg_model: String::new(),
                 bg_gen: 0,
+                face_picture: String::new(),
+                face_gen: 0,
+                face_count: -1,
                 bg_state: BackgroundState::default(),
                 rotation_memory: HashMap::new(),
             }),
@@ -499,6 +522,7 @@ impl Shared {
             bg_strength: AtomicI32::new(60),
             bg_quality: AtomicBool::new(false),
             smoothing: AtomicI32::new(0),
+            face_mask: AtomicI32::new(0),
             audio_gen: AtomicU32::new(0),
             audio_wanted: AtomicBool::new(false),
             phone_camera_source: AtomicBool::new(false),
@@ -2139,14 +2163,14 @@ impl CaptureEngine {
         &self.shared.recorder
     }
 
-    /// "Nền": the person stays sharp; the background is blurred (strength 0..100) or replaced by
-    /// an image. Cameras only (never a screen or a window), and only on frames that go somewhere.
-    /// "Nền" in high quality (ADR-008): on a soft matte refined against the picture, smoothed over
-    /// time, with a halo-free blur and a light wrap for replacement; off: the classic chain.
+    /// "Nền" in high quality (ADR-008, ADR-013): on the matting model's soft matte, with a halo-free
+    /// blur and the old background taken out of the edge; off: the classic chain.
     pub fn set_background_quality(&self, on: bool) {
         self.shared.bg_quality.store(on, SeqCst);
     }
 
+    /// "Nền": the person stays sharp, the background changes. Cameras only (never a screen or a
+    /// window), and only on frames that go somewhere.
     pub fn set_background(&self, mode: BackgroundMode, strength: i32, image: &str, model: &str) {
         {
             let mut g = lock(&self.shared.lock);
@@ -2190,6 +2214,24 @@ impl CaptureEngine {
 
     pub fn get_phone_audio(&self) -> PhoneAudioState {
         lock(&self.shared.lock).audio_state.clone()
+    }
+
+    /// "Mặt nạ": hides the faces, or hangs `picture` (a square PNG, see `niwcam_fx::face_mask`) on
+    /// them. Applies at once.
+    pub fn set_face_mask(&self, kind: FaceMask, picture: &str) {
+        {
+            let mut g = lock(&self.shared.lock);
+            if picture != g.face_picture {
+                g.face_picture = picture.to_string();
+                g.face_gen = g.face_gen.wrapping_add(1);
+            }
+        }
+        self.shared.face_mask.store(kind as i32, SeqCst);
+    }
+
+    /// Faces under the mask now; -1 not running; -2 the model does not run on this PC.
+    pub fn face_mask_faces(&self) -> i32 {
+        lock(&self.shared.lock).face_count
     }
 
     /// "Làm mịn da": 0 off, 1..100. Cameras only.
@@ -2416,6 +2458,10 @@ mod tests {
         assert_eq!(engine.shared.preview_max_h.load(SeqCst), 3840);
         engine.set_smoothing(500);
         assert_eq!(engine.shared.smoothing.load(SeqCst), 100);
+        engine.set_face_mask(FaceMask::Picture, "a.png");
+        engine.set_face_mask(FaceMask::Picture, "b.png");
+        assert_eq!(lock(&engine.shared.lock).face_gen, 2);
+        assert_eq!(engine.face_mask_faces(), -1);
         engine.set_background(BackgroundMode::Blur, -5, "", "m.onnx");
         assert_eq!(engine.shared.bg_strength.load(SeqCst), 0);
         assert_eq!(engine.shared.bg_mode.load(SeqCst), 1);

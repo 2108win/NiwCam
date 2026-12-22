@@ -100,6 +100,7 @@ Type: files; Name: "{autoprograms}\Cam Studio.lnk"
 Type: files; Name: "{autodesktop}\Cam Studio.lnk"
 Type: files; Name: "{app}\App\CamStudio.*"
 Type: files; Name: "{app}\App\CamStudioEngine.dll"
+Type: files; Name: "{app}\App\Assets\Models\modnet_webcam.onnx"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\App"

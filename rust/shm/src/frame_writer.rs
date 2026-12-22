@@ -68,6 +68,13 @@ impl FrameWriter {
             .is_some_and(|v| v.header().reader_active.load(Ordering::SeqCst) > 0)
     }
 
+    /// The rate the app on the camera asked for (`FrameReader::set_rate`); 0.0: it did not say.
+    pub fn consumer_fps(&self) -> f64 {
+        self.view.as_ref().map_or(0.0, |v| {
+            v.header().reserved1.load(Ordering::SeqCst) as f64 / 1000.0
+        })
+    }
+
     pub fn width(&self) -> u32 {
         self.view
             .as_ref()

@@ -149,6 +149,16 @@
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
+            <!-- A tile of "Nền" and "Mặt nạ": a small picture over its name (MainWindow.Background.cs, AddTile). -->
+            <Style x:Key="EffectTileStyle" TargetType="ToggleButton" BasedOn="{StaticResource PresetChipStyle}">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="2" />
+            </Style>
+            <Style x:Key="EffectThumbStyle" TargetType="Border">
+                <Setter Property="Height" Value="36" />
+                <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+                <Setter Property="Background" Value="{ThemeResource ControlAltFillColorSecondaryBrush}" />
+            </Style>
             <Style x:Key="SliderValueStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="HorizontalAlignment" Value="Right" />

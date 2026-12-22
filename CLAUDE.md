@@ -191,7 +191,7 @@ Gotchas:
   Wi‑Fi chips) and its shared screen fold into the phone's card. Middle: the header (name, mode,
   virtual camera state), the preview, and under it the camera bar of a phone (lens chips, front /
   back, flash, exposure bias in a flyout). Right: the inspector, one scrolling page of `Expander`
-  sections, no tabs: Khung hình, Màu sắc (8 presets = the four slider values in a `Tag`; tracks
+  sections, no tabs: Khung hình, Nền, Khuôn mặt, Màu sắc (8 presets = the four slider values in a `Tag`; tracks
   drawn as gradients through `Slider.Resources`), Chỉnh tay, Chi tiết (the last two refresh only
   while expanded: `UpdatePaneActivity`). Explanations sit behind (i) buttons (`InfoButtonStyle`).
   It folds away under 1180 px. Settings is a `ContentDialog`.
@@ -529,15 +529,15 @@ Windows 11.
   the camera streams, the reason shows on the phone and in the PC's mic tooltip (amber dot).
   Not yet seen on a device: the PC's request popping the permission prompt, sound starting
   after a later grant. A WinUI tooltip set again every tick never opens: set it on change only.
-- **"Hiệu ứng" › Nền** (2026-10-20, `Segmenter.cpp`, `MainWindow.Background.cs`): blur or an image
-  behind the person. Model `app/Assets/Models/pphumanseg.onnx` (OpenCV Zoo PP-HumanSeg 2023mar,
-  Apache 2.0, opset 11, IR 8, output softmax; channel 1 = person, checked: an empty room blurs
-  whole). Inbox Windows ML on Win11 runs it on the GPU in ~1–2 ms; at 1080p100 the frame work
-  went 3.1 → 5.4 ms; RAM +~130 MB once loaded (DirectML stays mapped). Windows 10: untested.
-  Dark furniture can pass as a person. Cameras only; a model that fails stays off until "Tắt".
-- **"Hiệu ứng" › Làm mịn da** (`SkinSmooth.h`): a self-guided filter on luma inside each face's
-  ellipse, faces from its own FaceTracker on the output picture (5/s). `frame-check` covers it
-  (noise down, edge kept, outside untouched). Not yet seen on a real face.
+- **"Nền"** (redone 2026-12-23, ADR-013, `MainWindow.Background.cs`, `rust/fx/src/{matte_segmenter,background_hq,winml}.rs`): off, blur,
+  tiles, no colour, 11 pictures of ours (`Assets/Backgrounds`) or the person's own. "Tách nền chất lượng cao" (on by default,
+  registry `BackgroundMatte`): PP-MattingV2 (Apache 2.0, `scripts\fetch-models.ps1`, not in git); off: PP-HumanSeg as before.
+  Cameras only. An empty chair passes as a person. The C++ engine has only off / blur / picture (`Engine.HasFaceMask`).
+- **"Khuôn mặt"** (2026-12-23, `MainWindow.Face.cs`, `rust/fx/src/{face_tracker,face_mask}.rs`): a mask on every face (nine pictures in
+  `Assets/Masks`, or a blur / tiles that hide it), and "Làm mịn da" (`skin_smooth`). The art comes from `tools/make_effect_art.py`
+  (its head says the face units). A hiding mask hides the whole picture while no face is known: keep it failing closed.
+- **Effects run at the app's rate**: the virtual camera writes it in the shared header (`reserved1`, `FrameReader::set_rate`). Needs the
+  new `CamStudioVCam.dll`, so only after an install.
 - **Hot phone** (2026-10-20, `MainWindow.Thermal.cs`): `state.thermal` serious → the best mode of
   the same lens at ≤1080 (short side) and ≤30 fps, critical → ≤720; once per level and source,
   the saved mode untouched, a warning bar. Tested with `niwcam-fake-phone --thermal serious`

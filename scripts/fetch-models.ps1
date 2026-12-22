@@ -1,19 +1,20 @@
-# Downloads the two optional models of the "Chất lượng cao" background/face effects into
+# Downloads the two models of "Tách nền chất lượng cao" and of the face effects into
 # app\Assets\Models and checks their SHA-256 (docs/third-party-models.md says what they are).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\fetch-models.ps1 [-Force]
 #
-# They are NOT in git (26 MB of binary would stay in the history for good) and the release script does
-# not call this: they only matter once the Rust engine ships. Run it before building such a release.
+# They are NOT in git (36 MB of binary would stay in the history for good). package-release.ps1 -Rust
+# calls this; run it once in a fresh clone to try the effects in a dev build.
 param([switch]$Force)
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path (Split-Path -Parent $PSScriptRoot) 'app\Assets\Models'
 New-Item -ItemType Directory -Force $dir | Out-Null
 
 $models = @(
-    @{ Name = 'modnet_webcam.onnx'
-       Url = 'https://github.com/yakhyo/modnet/releases/download/weights/modnet_webcam.onnx'
-       Sha256 = 'de03cc16f3c91f25b7c2f0b42ea1a8d34f40a752234f3887572655e744e55306' },
+    @{ Name = 'ppmattingv2_human.onnx'
+       # Someone's ONNX export: every weight was compared with PaddleSeg's own file (ADR-013).
+       Url = 'https://huggingface.co/t04glovern/ppmattingv2-human-onnx/resolve/main/model.onnx'
+       Sha256 = 'dd92d01d9696352ad5036f7f9a4c8515cb7de552f2580e29b3556cf5b9f04cc5' },
     @{ Name = 'face_detection_yunet_2026may.onnx'
        # Git LFS file of opencv_zoo: the media host serves the real bytes (raw.githubusercontent gives a pointer).
        Url = 'https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2026may.onnx'

@@ -539,3 +539,45 @@ pub fn load_image_fill_w(path: &[u16], w: u32, h: u32, nv12: &mut Vec<u8>) -> bo
     }
     c.to_nv12(w, h, nv12)
 }
+
+/// A picture as premultiplied BGRA pixels at its own size: (width, height, pixels). `None` when it
+/// cannot be read or is larger than 4096 on a side.
+pub fn load_bgra(path: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let path_z = wide_z(&path.encode_utf16().collect::<Vec<u16>>());
+    // SAFETY: WIC calls on interfaces owned here; `path_z` is NUL-terminated and alive for the
+    // decoder call; CopyPixels gets a buffer of exactly `stride * h` bytes.
+    unsafe {
+        let wic: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let frame = wic
+            .CreateDecoderFromFilename(
+                PCWSTR(path_z.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )
+            .and_then(|d| d.GetFrame(0))
+            .ok()?;
+        let converted = wic.CreateFormatConverter().ok()?;
+        converted
+            .Initialize(
+                &frame,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .ok()?;
+        let (mut w, mut h) = (0, 0);
+        converted.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 || w > 4096 || h > 4096 {
+            return None;
+        }
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        converted
+            .CopyPixels(std::ptr::null(), w * 4, &mut pixels)
+            .ok()?;
+        Some((w, h, pixels))
+    }
+}

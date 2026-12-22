@@ -35,6 +35,8 @@ Discord, Zoom, Teams, Google Meet, OBS và trình duyệt đều thấy một ca
   - đổi ống kính, zoom, đèn flash, bù sáng, chạm để lấy nét;
   - chỉnh tay ISO, tốc độ màn trập, cân bằng trắng.
 - **Chỉnh hình:** lật, xoay, cắt khung theo tỉ lệ, zoom số, chỉnh sáng, tương phản, độ bão hòa, nhiệt độ màu.
+- **Tách nền ngay trên PC, cho mọi camera:** làm mờ, ô vuông, đen trắng, phông xanh, 10 nền có sẵn hoặc ảnh của bạn. Viền tóc sát, không nhấp nháy, không gửi hình đi đâu.
+- **Mặt nạ bám theo khuôn mặt:** kính râm, kính tròn, tai mèo, tai thỏ, ria mép, mặt nạ dạ hội, vương miện, mũ Noel, mũi hề; hoặc che mặt bằng vết mờ hay ô vuông.
 - **Chụp ảnh và ghi hình:** đúng hình camera ảo đang phát (đã chỉnh màu, khung), ảnh PNG vào **Ảnh › NiwCam**, video MP4 kèm tiếng micro vào **Video › NiwCam**.
 - **Tạm dừng đẹp hơn:** khi tạm dừng, ứng dụng thấy hình cuối làm mờ với chữ "Quay lại ngay" (đổi được chữ, dùng ảnh riêng, hoặc màn hình "không có tín hiệu" như cũ).
 - **Phím tắt dùng cả khi đang ở app khác:** **Ctrl+Alt+P** tạm dừng/phát, **Ctrl+Alt+N** nguồn kế tiếp, **Ctrl+Alt+C** chụp ảnh, **Ctrl+Alt+R** ghi hình, **Ctrl+Alt+B** hiệu ứng nền. Đổi trong **Cài đặt › Phím tắt**.

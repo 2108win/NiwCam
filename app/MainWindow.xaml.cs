@@ -428,6 +428,7 @@ public sealed partial class MainWindow : Window
         RecordMicToggle.IsOn = _settings.RecordMicrophone;
         ApplyPhoneAudio();
         LoadBackgroundIntoUi();
+        LoadFaceIntoUi();
         UpdateToolIndicators();
         UpdateAutoFrameHint();
     }
@@ -1768,7 +1769,8 @@ public sealed partial class MainWindow : Window
         if (_recording) UpdateRecordingUi();
         if (_settings.PhoneMic && MicButton.Visibility == Visibility.Visible) UpdateMicButton();
         if (BackgroundSection.IsExpanded && _settings.BackgroundMode != BackgroundOff) UpdateBackgroundHint();
-        if (BackgroundSection.IsExpanded && _settings.SkinSmoothing > 0) UpdateSkinHint();
+        if (FaceSection.IsExpanded && _settings.FaceMask.Length > 0) UpdateFaceHint();
+        if (FaceSection.IsExpanded && _settings.SkinSmoothing > 0) UpdateSkinHint();
         RefreshSourcesIfChanged();
 
         StatusText.Text = text;

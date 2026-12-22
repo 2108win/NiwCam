@@ -38,7 +38,7 @@ function Names($f) {
 }
 if (Test-Path "$out\rust-exports.raw") {
     # Functions only the Rust engine has, added next to the C++ API (the app looks them up before calling).
-    $extra = @('cs_set_background_quality')
+    $extra = @('cs_set_background_quality', 'cs_set_face_mask', 'cs_face_mask_faces')
     $a = Names "$out\cpp-exports.raw"; $b = Names "$out\rust-exports.raw" | Where-Object { $extra -notcontains $_ }
     $e = Compare-Object $a $b
     if ($e) { $e | Out-String | Write-Host; Write-Host "EXPORTS DIFFERENT: $($e.Count)"; $fail = 1 } else { Write-Host "exports identical: $($a.Count) cs_* functions" }

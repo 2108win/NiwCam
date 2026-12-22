@@ -96,7 +96,7 @@ Engine with MODNet + YuNet + framing on: 29 fps held, 395-434 MB working set; no
 Status: accepted (2026-11-22), chosen by the assistant when the user said "choose for me"
 Context: MODNet (26 MB) and YuNet (230 KB) are needed by the high-quality effects of the Rust engine only.
 Decision: not in git (the binary would stay in the history), not in the C++ release; `scripts/fetch-models.ps1` downloads them from the official
-sources and checks SHA-256; licence texts and sources are in `docs/third-party-models.md` and `docs/third-party/`; the release that ships the Rust
+sources and checks SHA-256; licence texts and sources are in `docs/third-party-models.md` and `app/Assets/Models/`; the release that ships the Rust
 engine runs the script first (the installer already copies everything under `Assets\`) and shows the two notices.
 Consequences: a clone has no models until the script runs; without them the switch uses PP-HumanSeg + guided filter and Windows' face tracker.
 
@@ -133,3 +133,34 @@ HEVC 10-bit with the normal encoder; Wi-Fi at 4K to the real PC (from the Mac th
 Result on the PC (2026-11-22, iPhone 14 over USB, `phone_perf --usb --format 3840x2160@60`): the mode list offers 4K60/50/48 as HEVC and 4K30 as H.264 (both engines);
 Rust engine 5 min: 59.9 fps average, lag peak 33 ms, 7 frames skipped in 300 s, ~77 % of a core; C++ engine 15 s: 60 fps, ~100 % of a core, 52 skipped.
 Not seen: the app's hot-phone rule in a long run (phone_perf does not read `thermal`; the frame rate never fell).
+
+## ADR-013: PP-MattingV2 for the background, YuNet's points for face masks (2026-12-23)
+Status: accepted (the user asked for the best open-source background removal and for masks; replaces MODNet of ADR-008 step 2)
+Context: "Chất lượng cao" (MODNet) flickered and kept the mesh chair as part of the person; it was off by default. Only permissive licences can ship.
+Measured, mean error x1000 / error at the edge x1000 / IoU on 100 portraits of AIM-500; flicker x1000 on a real 20 s OBSBOT clip of the user:
+
+| Model | Licence | AIM-500 | Flicker | |
+|---|---|---|---|---|
+| PP-HumanSeg (classic) | Apache-2.0 | 27.2 / 133.5 / 93.5 | 3.38 | |
+| MODNet (before) | Apache-2.0 | 16.0 / 72.4 / 95.5 | 8.74 | keeps the chair |
+| **PP-MattingV2 640x352** | Apache-2.0 | **7.1 / 38.0 / 98.0** | **0.38-0.71** | 7.5-8 ms a run (RTX 5060) |
+| RobustVideoMatting | GPL-3.0 | not run | | cannot ship |
+
+Caveats: PaddleSeg published its own score on these portraits (it may have been tuned on them), and nearly all show people from behind.
+Decision:
+- `matte_segmenter.rs`: PP-MattingV2 on every frame that goes somewhere, waited for (up to 20 ms, or 40 % of a frame above 35 fps) so the mask belongs to
+  the picture under it; small loose scraps dropped. `winml.rs` is the shared runner. On by default (registry `BackgroundMatte`; the old `BackgroundQuality` is ignored).
+- `background_hq.rs`: the matte is used as it is (the guided filter made it worse: edge 38 -> 50); the old background's colour is taken out of soft edges.
+  Modes: blur, picture, no colour (3), tiles (4). 1080p: 1.3-6.7 ms on one thread, ~1.9 ms on six.
+- `face_tracker.rs`: YuNet on the whole picture in colour, 2.4-2.9 ms; `face_mask.rs`: a picture hung on the eyes/nose/mouth, or a blur / tiles over the face. A crop around
+  the last place collapsed on itself, and the Face Mesh ONNX found gave wrong points. A hiding mask fails closed: until the first answer, after 1 s without one, or with no
+  model, the whole picture is hidden; a lost face stays hidden 1.5 s. It can still miss a face for a moment: the app says so.
+- The reader tells the host the app's frame rate (`reserved1` of the shared header, `FrameReader::set_rate`), and effects run at that rate: before, a 30 fps call on
+  a camera registered at 100 fps paid for 100 (blur: 103 % of a core). An older `CamStudioVCam.dll` leaves it 0: the old rule applies.
+- C API, Rust engine only: `cs_set_face_mask`, `cs_face_mask_faces`, modes 3 and 4 of `cs_set_background`. The app hides those tiles with the C++ engine.
+Cost, 30 fps reader, OBSBOT 1080p100, window hidden, old vcam DLL (effects still at 100 fps), Phòng background: off 4 % of a core / 121 MB private;
+classic 74 % / 313 MB; high quality 96 % / 604 MB. No PC without a discrete GPU was tried. On this PC's
+CPU alone (onnxruntime, 4 threads) a run takes 47 ms, 27 ms at the small size. Over 22 ms the model gets the small size (448x256); still over 50 ms there,
+the engine goes back to PP-HumanSeg.
+Until the first mask (the model loads in ~0.6 s) only the new background is shown: before, the real room was visible for that long.
+Known limits: with nobody there the model takes the most prominent thing (an empty chair) for the person; two people wearing masks were only tried on a still picture.

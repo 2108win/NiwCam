@@ -4,5 +4,5 @@ https://huggingface.co/opencv/human_segmentation_pphumanseg
 sha256 552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24
 Input x: 1x3x192x192 RGB, (v/255 - 0.5) / 0.5. Output: 1x2x192x192 softmax.
 
-modnet_webcam.onnx and face_detection_yunet_2026may.onnx (high-quality effects, Rust engine) are not in git:
-scriptsetch-models.ps1 downloads them. See docs/third-party-models.md.
+ppmattingv2_human.onnx and face_detection_yunet_2026may.onnx are not in git: scripts\fetch-models.ps1 downloads them.
+Licences: ppmattingv2-LICENSE.txt (Apache 2.0), yunet-LICENSE.txt (MIT). See docs/third-party-models.md.

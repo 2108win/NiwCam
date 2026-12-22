@@ -28,7 +28,7 @@ use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextW, IsWindow};
 
 use crate::abi::{CsBackground, CsFormat, CsFraming, CsImage, CsStatus};
-use crate::capture_engine::{BackgroundMode, CaptureEngine, PauseKind};
+use crate::capture_engine::{BackgroundMode, CaptureEngine, FaceMask, PauseKind};
 use crate::screen_viewer::ScreenViewer;
 
 const CS_PHONE_MANUAL: i32 = 1;
@@ -972,9 +972,11 @@ pub unsafe extern "C" fn cs_set_background(
 ) {
     guard((), || {
         let Some(e) = engine() else { return };
-        let mode = match mode.clamp(0, 2) {
+        let mode = match mode {
             1 => BackgroundMode::Blur,
             2 => BackgroundMode::Image,
+            3 => BackgroundMode::Gray,
+            4 => BackgroundMode::Mosaic,
             _ => BackgroundMode::Off,
         };
         // SAFETY: forwarded from this function's contract.
@@ -993,6 +995,32 @@ pub extern "C" fn cs_set_background_quality(enabled: i32) {
             e.set_background_quality(enabled != 0);
         }
     })
+}
+
+/// "Mặt nạ" (ADR-013): 0 off, 1 blurred faces, 2 faces in tiles, 3 the picture hung on them. The
+/// C++ engine has no such function (nor background modes 3 and 4): the app checks for it.
+///
+/// # Safety
+/// `picture_path` is null or a NUL-terminated UTF-16 string.
+#[no_mangle]
+pub unsafe extern "C" fn cs_set_face_mask(kind: i32, picture_path: *const u16) {
+    guard((), || {
+        let Some(e) = engine() else { return };
+        let kind = match kind {
+            1 => FaceMask::Blur,
+            2 => FaceMask::Mosaic,
+            3 => FaceMask::Picture,
+            _ => FaceMask::Off,
+        };
+        // SAFETY: forwarded from this function's contract.
+        e.set_face_mask(kind, &unsafe { wide(picture_path) });
+    })
+}
+
+/// Faces under the mask now; -1 not running; -2 the model does not run on this PC.
+#[no_mangle]
+pub extern "C" fn cs_face_mask_faces() -> i32 {
+    guard(-1, || engine().map_or(-1, |e| e.face_mask_faces()))
 }
 
 #[no_mangle]

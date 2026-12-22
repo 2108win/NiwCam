@@ -37,24 +37,31 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
-use crate::capture_engine::{lock, BackgroundMode, Shared, State};
+use crate::capture_engine::{lock, BackgroundMode, FaceMask, Shared, State};
 use crate::fx_bridge::{
-    blend_background, blend_background_hq, load_image_fill, BackgroundScratch, FaceBackend,
-    HqScratch, MatteSegmenter, Segmenter, K_SIZE,
+    blend_background, blend_background_hq, load_bgra, load_image_fill, Backdrop, BackgroundScratch,
+    Cover, FaceBackend, FaceTracker, HqScratch, MatteSegmenter, PersonMask, Segmenter, Sprite,
+    K_SIZE,
 };
 
+/// A model file that lies next to the PP-HumanSeg one.
+fn model_path(engine: &Shared, name: &str) -> String {
+    std::path::Path::new(&lock(&engine.lock).bg_model)
+        .with_file_name(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+const YUNET: &str = "face_detection_yunet_2026may.onnx";
+const MATTE: &str = "ppmattingv2_human.onnx";
+
 /// The face detector for the current quality setting: YuNet in high quality when its model file is
-/// next to the PP-HumanSeg one (`face_detection_yunet_2026may.onnx`), else Windows' own tracker.
+/// there, else Windows' own tracker.
 fn face_backend(engine: &Shared) -> FaceBackend {
-    let model = engine
-        .bg_quality
-        .load(Relaxed)
-        .then(|| {
-            std::path::Path::new(&lock(&engine.lock).bg_model)
-                .with_file_name("face_detection_yunet_2026may.onnx")
-        })
-        .filter(|p| p.exists())
-        .map(|p| p.to_string_lossy().into_owned());
+    let quality = engine.bg_quality.load(Relaxed);
+    let model = quality
+        .then(|| model_path(engine, YUNET))
+        .filter(|p| std::path::Path::new(p).exists());
     FaceBackend::new(model.as_deref())
 }
 
@@ -212,7 +219,7 @@ struct Effects {
     // Background effect (apply_background).
     segmenter: Option<Segmenter>,
     mask: Vec<u8>,
-    /// The size of `mask` (K x K for PP-HumanSeg, the matting model's own for MODNet).
+    /// The size of `mask` (K x K for PP-HumanSeg, the matting model's own).
     mask_dims: (usize, usize),
     mask_is_matte: bool,
     /// The matting model (high quality only), when its file is there and Windows ML runs it.
@@ -239,6 +246,13 @@ struct Effects {
     smooth_h: u32,
     smooth_reported: i32,
     skin_scratch: SkinScratch,
+
+    // "Mặt nạ" (track_faces, draw_face_mask).
+    tracker: Option<FaceTracker>,
+    cover: Cover,
+    sprite: Option<Sprite>,
+    sprite_gen: Option<u32>,
+    faces_reported: i32,
 }
 
 impl Effects {
@@ -275,6 +289,11 @@ impl Effects {
             smooth_h: 0,
             smooth_reported: -1,
             skin_scratch: SkinScratch::default(),
+            tracker: None,
+            cover: Cover::default(),
+            sprite: None,
+            sprite_gen: None,
+            faces_reported: -1,
         }
     }
 
@@ -285,6 +304,13 @@ impl Effects {
         self.framing_gen = self.framing_gen.wrapping_add(1);
         if let Some(s) = &self.segmenter {
             s.reset(); // the old mask stays until the first new one
+        }
+        if let Some(m) = &mut self.matte {
+            m.reset();
+        }
+        if let Some(t) = &mut self.tracker {
+            t.reset();
+            self.cover.reset();
         }
     }
 
@@ -305,11 +331,17 @@ impl Effects {
         self.framing_source && engine.smoothing.load(Relaxed) > 0
     }
 
-    /// An effect that costs real work on every frame: background, skin smoothing, framing (a
-    /// crop-scale of the whole frame). They all move by time, not by frame count.
+    /// "Mặt nạ": wanted for a camera source with the setting on.
+    fn face_mask_on(&self, engine: &Shared) -> bool {
+        self.framing_source && engine.face_mask.load(Relaxed) != 0
+    }
+
+    /// An effect that costs real work on every frame: background, skin smoothing, a face mask,
+    /// framing (a crop-scale of the whole frame). They all move by time, not by frame count.
     fn effects_on(&self, engine: &Shared) -> bool {
         self.background_on(engine)
             || self.smoothing_on(engine)
+            || self.face_mask_on(engine)
             || (engine.auto_frame.load(Relaxed) && self.framing_source)
     }
 
@@ -323,6 +355,7 @@ impl Effects {
         w: u32,
         h: u32,
         parallel: bool,
+        budget_ms: f64,
     ) {
         if self.segmenter.is_none() {
             let s = Segmenter::new();
@@ -346,19 +379,22 @@ impl Effects {
             self.matte = None; // off frees the model; on looks for the file again
             self.matte_missing = false;
         }
-        // High quality uses the matting model when its file is next to the PP-HumanSeg one.
+        // shortcut: a PC that was only busy for a moment stays on the classic one until the switch
+        // or the app is turned off and on; try again after a while if people notice.
+        if self.matte.as_ref().is_some_and(|m| m.too_slow()) {
+            self.matte = None;
+            self.matte_missing = true;
+        }
+        // High quality uses the matting model when its file is there.
         if quality && self.matte.is_none() && !self.matte_missing {
-            let path = std::path::Path::new(&lock(&engine.lock).bg_model)
-                .with_file_name("modnet_webcam.onnx");
-            if path.exists() {
-                let m = MatteSegmenter::new();
-                m.set_model(&path.to_string_lossy());
-                self.matte = Some(m);
+            let path = model_path(engine, MATTE);
+            if std::path::Path::new(&path).exists() {
+                self.matte = Some(MatteSegmenter::new(&path));
             } else {
                 self.matte_missing = true;
             }
         }
-        let matte = self.matte.as_ref().filter(|m| quality && m.state() == 1);
+        let matte = self.matte.as_mut().filter(|m| quality && m.state() == 1);
         let use_matte = matte.is_some();
         if use_matte != self.mask_is_matte {
             // The other model's mask means another size and another look.
@@ -371,6 +407,7 @@ impl Effects {
         if let Some(m) = matte {
             if m.due(now) {
                 m.offer(y, uv, pitch, w, h, now);
+                m.wait(budget_ms); // the mask of this very frame, when it comes in time
             }
             if let Some((mw, mh)) = m.take_mask(&mut self.mask) {
                 self.mask_dims = (mw as usize, mh as usize);
@@ -386,10 +423,15 @@ impl Effects {
             available = seg.state();
             infer_ms = seg.infer_ms();
         }
+        if self.mask.is_empty() && available == 1 {
+            // The model is still loading (~0.6 s): the background alone, not the room behind it.
+            self.mask.resize(self.mask_dims.0 * self.mask_dims.1, 0);
+        }
         let mut active = false;
         if !self.mask.is_empty() {
+            let mode = engine.bg_mode.load(Relaxed);
             let mut have_image = false;
-            if engine.bg_mode.load(Relaxed) == BackgroundMode::Image as i32 {
+            if mode == BackgroundMode::Image as i32 {
                 if gen != self.bg_image_gen || w != self.bg_image_w || h != self.bg_image_h {
                     self.bg_image_gen = gen;
                     self.bg_image_w = w;
@@ -405,18 +447,30 @@ impl Effects {
             } else {
                 None
             };
-            if quality {
+            let backdrop = match image {
+                Some(image) => Backdrop::Image(image),
+                None if mode == BackgroundMode::Gray as i32 => Backdrop::Gray,
+                None if mode == BackgroundMode::Mosaic as i32 => Backdrop::Mosaic,
+                None => Backdrop::Blur,
+            };
+            if quality || matches!(backdrop, Backdrop::Gray | Backdrop::Mosaic) {
+                let mask = PersonMask {
+                    data: &self.mask,
+                    w: self.mask_dims.0,
+                    h: self.mask_dims.1,
+                    matte: use_matte,
+                };
+                let strength = engine.bg_strength.load(Relaxed);
                 blend_background_hq(
                     y,
                     uv,
                     pitch,
                     w,
                     h,
-                    &self.mask,
-                    self.mask_dims.0,
-                    self.mask_dims.1,
-                    engine.bg_strength.load(Relaxed),
-                    image,
+                    mask,
+                    backdrop,
+                    strength,
+                    parallel,
                     &mut self.hq_scratch,
                 );
             } else {
@@ -440,6 +494,83 @@ impl Effects {
         g.bg_state.available = available;
         g.bg_state.active = active;
         g.bg_state.infer_ms = infer_ms;
+    }
+
+    /// Looks for the faces to mask, in the picture before its background changes.
+    #[expect(clippy::too_many_arguments)]
+    fn track_faces(
+        &mut self,
+        engine: &Shared,
+        y: &[u8],
+        uv: &[u8],
+        pitch: usize,
+        w: u32,
+        h: u32,
+        budget_ms: f64,
+    ) {
+        self.tracker
+            .get_or_insert_with(|| FaceTracker::new(&model_path(engine, YUNET)))
+            .update(y, uv, pitch, w, h, qpc_ms(), budget_ms);
+    }
+
+    /// Hides the faces found, or hangs the picture on them.
+    fn draw_face_mask(
+        &mut self,
+        engine: &Shared,
+        y: &mut [u8],
+        uv: &mut [u8],
+        pitch: usize,
+        w: u32,
+        h: u32,
+    ) {
+        let Some(tracker) = &self.tracker else { return };
+        let faces = tracker.faces();
+        let (wu, hu) = (w as usize, h as usize);
+        let kind = engine.face_mask.load(Relaxed);
+        if kind == FaceMask::Picture as i32 {
+            let changed = {
+                let g = lock(&engine.lock);
+                (self.sprite_gen != Some(g.face_gen)).then(|| (g.face_picture.clone(), g.face_gen))
+            };
+            if let Some((path, gen)) = changed {
+                self.sprite_gen = Some(gen);
+                self.sprite = load_bgra(&path).and_then(|(w, h, px)| Sprite::new(w, h, &px));
+            }
+            if let Some(s) = &self.sprite {
+                for f in &faces {
+                    s.draw(&f.frame, y, uv, pitch, wu, hu);
+                }
+            }
+        } else {
+            let (tiles, now) = (kind == FaceMask::Mosaic as i32, qpc_ms());
+            if tracker.blind(now) {
+                // The person asked to be hidden: no picture rather than one bare face.
+                Cover::draw_all(tiles, y, uv, pitch, wu, hu);
+            } else {
+                self.cover.draw(&faces, tiles, now, y, uv, pitch, wu, hu);
+            }
+        }
+        let count = if tracker.state() == 1 {
+            faces.len() as i32
+        } else {
+            -2
+        };
+        self.report_faces(engine, count);
+    }
+
+    fn report_faces(&mut self, engine: &Shared, count: i32) {
+        if count != self.faces_reported {
+            self.faces_reported = count;
+            lock(&engine.lock).face_count = count;
+        }
+    }
+
+    fn stop_face_mask(&mut self, engine: &Shared) {
+        self.tracker = None;
+        self.sprite = None;
+        self.sprite_gen = None;
+        self.cover.reset();
+        self.report_faces(engine, -1);
     }
 
     fn apply_smoothing(&mut self, engine: &Shared, y: &mut [u8], pitch: usize, w: u32, h: u32) {
@@ -1131,22 +1262,27 @@ impl Pipeline {
         // of a slow source (a still phone screen sends ~4 a second).
         let tick = tick_ms();
         let consumer = self.writer.consumer_active();
-        // An app gets at most the rate the camera was registered with (MediaSource offers no
-        // faster mode). With an effect on, the frames in between are not worth their work (blur
-        // on a 1080p100 webcam took 1.4 cores for a 30 fps call): one frame per camera interval,
-        // and the preview shows those same frames.
+        // An app gets at most the rate it asked for (an older virtual camera does not say it), or
+        // else the one the camera was registered with (MediaSource offers no faster mode). With an
+        // effect on, the frames in between are not worth their work (blur on a 1080p100 webcam
+        // took 1.4 cores for a 30 fps call): one frame per interval, and the preview shows those
+        // same frames.
+        let app_fps = match self.writer.consumer_fps() {
+            0.0 => self.camera_fps,
+            asked => asked,
+        };
         let capped = consumer
             && self.fx.effects_on(&engine)
-            && self.camera_fps > 0.0
-            && self.nominal_fps() > self.camera_fps * 1.1;
+            && app_fps > 0.0
+            && self.nominal_fps() > app_fps * 1.1;
         let (to_camera, to_preview);
         if capped {
-            let interval = 1000.0 / self.camera_fps;
+            let interval = 1000.0 / app_fps;
             to_camera = pace_ready(self.camera_due_ms, interval);
             if to_camera {
                 pace_take(&mut self.camera_due_ms, interval);
             }
-            to_preview = to_camera && engine.preview_due(self.camera_fps);
+            to_preview = to_camera && engine.preview_due(app_fps);
         } else {
             to_camera = consumer
                 || (self.writer.is_open() && tick.wrapping_sub(self.last_write_tick) >= 1000);
@@ -1314,7 +1450,7 @@ impl Pipeline {
             pic_uv = frame_pitch * out_h;
             pic_pitch = frame_pitch;
         }
-        if self.fx.smoothing_on(&engine) && !owned && !l.fitted {
+        if (self.fx.smoothing_on(&engine) || self.fx.face_mask_on(&engine)) && !owned && !l.fitted {
             // The source's own buffer is never written.
             self.copy_to_output(data, frame_pitch, l.out_width, l.out_height);
             frame = Src::Output;
@@ -1347,15 +1483,31 @@ impl Pipeline {
         // On every core for a big picture or many frames a second (a recording, or a camera with
         // no cap: Windows 10), else on this thread: less CPU in all.
         let many_frames = self.nominal_fps() > 35.0 && (to_recording || (consumer && !capped));
+        // How long an effect may wait for its model's answer about this very frame.
+        let budget_ms = if many_frames {
+            400.0 / self.nominal_fps()
+        } else {
+            20.0
+        };
+        let face_mask = self.fx.face_mask_on(&engine);
+        let buf = match pic_src {
+            Src::Oriented => Some(&mut self.bufs.oriented[..]),
+            Src::Output => Some(&mut self.bufs.output[..]),
+            Src::Fit => Some(&mut self.bufs.fit[..]),
+            Src::Data => None,
+        };
+        let mut planes = buf.map(|b| planes_mut(b, plane_start, pic_y, pic_uv));
+        if !face_mask {
+            if self.fx.tracker.is_some() {
+                self.fx.stop_face_mask(&engine);
+            }
+        } else if let Some((y, uv)) = &planes {
+            let (w, h) = (l.dest_width, l.dest_height);
+            self.fx
+                .track_faces(&engine, y, uv, pic_pitch, w, h, budget_ms);
+        }
         if self.fx.background_on(&engine) {
-            let buf = match pic_src {
-                Src::Oriented => Some(&mut self.bufs.oriented[..]),
-                Src::Output => Some(&mut self.bufs.output[..]),
-                Src::Fit => Some(&mut self.bufs.fit[..]),
-                Src::Data => None,
-            };
-            if let Some(buf) = buf {
-                let (y, uv) = planes_mut(buf, plane_start, pic_y, pic_uv);
+            if let Some((y, uv)) = &mut planes {
                 self.fx.apply_background(
                     &engine,
                     y,
@@ -1364,6 +1516,7 @@ impl Pipeline {
                     l.dest_width,
                     l.dest_height,
                     many_frames || l.dest_width as u64 * l.dest_height as u64 > 1920 * 1088,
+                    budget_ms,
                 );
             }
         } else if self.fx.segmenter.is_some() && !self.fx.background_wanted(&engine) {
@@ -1377,6 +1530,10 @@ impl Pipeline {
                 g.bg_state.available = state;
                 g.bg_state.active = false;
             }
+        }
+        if let (true, Some((y, uv))) = (face_mask, planes) {
+            let (w, h) = (l.dest_width, l.dest_height);
+            self.fx.draw_face_mask(&engine, y, uv, pic_pitch, w, h);
         }
 
         if to_camera {

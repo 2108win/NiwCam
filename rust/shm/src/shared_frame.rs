@@ -85,6 +85,7 @@ pub struct SharedFrameHeader {
     pub write_time_100ns: AtomicI64,
     /// > 0 while a stream is running.
     pub reader_active: AtomicI32,
+    /// The rate the app asked for, frames per 1000 s; 0 unknown (no app, or an older reader).
     pub reserved1: AtomicU32,
     /// Per-slot seqlock (odd while the writer fills it).
     pub slot_seq: [AtomicI64; CAMSTUDIO_SLOTS as usize],
@@ -195,6 +196,7 @@ impl SharedFrameHeader {
         self.latest.store(0, Ordering::Relaxed);
         self.write_time_100ns.store(0, Ordering::Relaxed);
         self.reader_active.store(0, Ordering::Relaxed);
+        self.reserved1.store(0, Ordering::Relaxed);
         for s in 0..CAMSTUDIO_SLOTS as usize {
             self.slot_seq[s].store(0, Ordering::Relaxed);
             self.slot_readers[s].store(0, Ordering::Relaxed);

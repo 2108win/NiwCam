@@ -282,9 +282,23 @@ impl FrameReader {
             return;
         }
         self.active = active;
-        view.header()
+        let hdr = view.header();
+        let before = hdr
             .reader_active
             .fetch_add(if active { 1 } else { -1 }, Ordering::SeqCst);
+        if !active && before <= 1 {
+            hdr.reserved1.store(0, Ordering::SeqCst); // the last one: the next says its own rate
+        }
+    }
+
+    /// While active: how many frames per 1000 s this app takes, so the host need not put its
+    /// effects on more. With several readers the fastest counts, until all have left.
+    pub fn set_rate(&self, milli_fps: u32) {
+        if let (true, Some(view)) = (self.active, &self.view) {
+            view.header()
+                .reserved1
+                .fetch_max(milli_fps, Ordering::SeqCst);
+        }
     }
 
     /// Copies the latest host frame into an NV12 destination of any size (`dst`: UV plane right
