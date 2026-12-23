@@ -5,7 +5,7 @@ name: CamStudio
 options:
   bundleIdPrefix: vn.camstudio
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "16.0"
     macOS: "14.0"
 # The signing team comes from Signing.local.xcconfig (not in git, see Signing.xcconfig): a team
 # picked in Xcode would be lost the next time xcodegen regenerates the project.
@@ -16,7 +16,7 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.0.1"        # CFBundleShortVersionString = the App Store Connect version
+    MARKETING_VERSION: "1.0.2"        # CFBundleShortVersionString = the App Store Connect version
     CURRENT_PROJECT_VERSION: "1"      # CFBundleVersion: an extension must have one, equal to the app's
 targets:
   CamStudio:
